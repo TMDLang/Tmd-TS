@@ -362,8 +362,14 @@ export class TmdMeasureRenderer {
     }
 
     const annotated = this.annotateEngraving(measures, sheet);
+    const hasExplicitStanzaPlayback = effectivePlaybackOrders(sheet).some(
+      (order) => order.type === 'name' && order.stanza !== undefined,
+    );
     return flattenRepeats
-      ? this.flatten(this.connectSectionBoundaryTies(annotated, sheet))
+      ? this.flatten(
+        this.connectSectionBoundaryTies(annotated, sheet),
+        !hasExplicitStanzaPlayback,
+      )
       : annotated;
   }
 
@@ -411,7 +417,7 @@ export class TmdMeasureRenderer {
     return undefined;
   }
 
-  private static flatten(measures: Measure[]): Measure[] {
+  private static flatten(measures: Measure[], expandImplicitStanzas = true): Measure[] {
     if (measures.length === 0) return measures;
     const output: Measure[] = [];
     let index = 0;
@@ -432,9 +438,22 @@ export class TmdMeasureRenderer {
       const range = measures.slice(index, end + 1);
       const stanzas = [...new Set(range.flatMap((m) => m.events.flatMap((e) =>
         (e.stanzaLyrics ?? []).map((lyric) => lyric.stanza ?? 1))))].sort((a, b) => a - b);
-      if (stanzas.length > 1 && range.every((m) => !m.foldedIntoRepeat)) {
-        for (const stanza of stanzas) {
-          for (const m of range) output.push(this.normalize(this.selectStanza(m, stanza), output.length, false));
+      if (stanzas.length > 1 && (expandImplicitStanzas || range.every((m) => !m.foldedIntoRepeat))) {
+        if (expandImplicitStanzas) {
+          for (const stanza of stanzas) {
+            for (const m of range) output.push(this.normalize(this.selectStanza(m, stanza), output.length, false));
+          }
+        } else {
+          const passCount = Math.max(range[0]?.repeatCount ?? 0, stanzas.length);
+          const passLength = Math.max(1, Math.floor(range.length / passCount));
+          for (let pass = 0; pass < passCount; pass++) {
+            const stanza = stanzas[Math.min(pass, stanzas.length - 1)];
+            const start = pass * passLength;
+            const end = Math.min(range.length, start + passLength);
+            for (const m of range.slice(start, end)) {
+              output.push(this.normalize(this.selectStanza(m, stanza), output.length, false));
+            }
+          }
         }
       } else {
         for (const m of range) output.push(this.normalize(m, output.length, false));

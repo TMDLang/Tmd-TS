@@ -230,6 +230,36 @@ ending2:Piano@|0|{ <4*> 2 3 4 5 }
     expect(lily).toContain('\\bar "|."');
   });
 
+  it('keeps lyric and lyric-less accompaniment tracks aligned when flattening', () => {
+    const sheet = TmdParser.parse(`
+::SCORE::
+** Suzume Multitrack Repeat **
+!= 100
+?= F
+<2/4>
+
+Main:PianoRH@|0|{
+  <16*>
+  | 1 - 3 - 2 - 1 - | 5 - 5 - 5 - 0 - |
+  L1| ア - チ - ラ - ノ - | ヤ - ネ - デ - _ - |
+  L2| コ - チ - ラ - ノ - | ヤ - ネ - デ - _ - |
+}
+
+Main:PianoLH@|0|{
+  <8*>
+  | [1] - [5_] - | [1] - [1] 0 |
+}
+
+-> Main[L1] -> Main[L2] -> #
+`);
+
+    const pianoRH = TmdMeasureRenderer.renderMeasures(sheet, 'PianoRH', true);
+    const pianoLH = TmdMeasureRenderer.renderMeasures(sheet, 'PianoLH', true);
+
+    expect(pianoRH.length).toBe(4);
+    expect(pianoLH.length).toBe(4);
+  });
+
   it('closes a volta alternative before the following section', () => {
     const sheet = TmdParser.parse(`
 ::SCORE::
