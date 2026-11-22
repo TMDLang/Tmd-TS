@@ -260,6 +260,35 @@ Main:PianoLH@|0|{
     expect(pianoLH.length).toBe(4);
   });
 
+  it('preserves all explicit stanza selectors in a four-verse arrangement', () => {
+    const sheet = TmdParser.parse(`
+::SCORE::
+** Four Stanza Repeat **
+!= 100
+?= F
+<2/4>
+
+Main:PianoRH@|0|{
+  <8*>
+  | 1 2 3 4 |
+  L1| イ ロ ハ ニ |
+  L2| ホ ヘ ト チ |
+  L3| リ ヌ ル ヲ |
+  L4| ワ カ ヨ タ |
+}
+
+Main:PianoLH@|0|{ <4*> | [1] [1] [1] [1] }
+
+-> Main[L1] -> Main[L2] -> Main[L3] -> Main[L4] -> #
+`);
+
+    const xml = TmdMusicXMLGenerator.generateMusicXML(sheet, { flattenRepeats: true });
+
+    for (const lyric of ['イ', 'ホ', 'リ', 'ワ']) {
+      expect(xml).toContain(`<text>${lyric}</text>`);
+    }
+  });
+
   it('closes a volta alternative before the following section', () => {
     const sheet = TmdParser.parse(`
 ::SCORE::

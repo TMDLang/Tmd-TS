@@ -96,6 +96,9 @@ function beatsEqual(a: Beat, b: Beat): boolean {
 export class TmdMeasureRenderer {
   public static renderMeasures(inputSheet: Sheet, instrument: string, flattenRepeats = false): Measure[] {
     const sheet = TmdMacroEvaluator.expandThrowing(inputSheet);
+    const hasExplicitStanzaPlayback = effectivePlaybackOrders(sheet).some(
+      (order) => order.type === 'name' && order.stanza !== undefined,
+    );
     const timeline = TmdPlaybackRenderer.render(sheet, instrument);
     const defaultBeat: Beat =
       sheet.beat && sheet.beat.count > 0 && sheet.beat.noteValue > 0 ? sheet.beat : { count: 4, noteValue: 4 };
@@ -361,10 +364,9 @@ export class TmdMeasureRenderer {
       activeState = { ...activeState, timeSignature: mBeat };
     }
 
-    const annotated = this.annotateEngraving(measures, sheet);
-    const hasExplicitStanzaPlayback = effectivePlaybackOrders(sheet).some(
-      (order) => order.type === 'name' && order.stanza !== undefined,
-    );
+    const annotated = flattenRepeats && hasExplicitStanzaPlayback
+      ? measures
+      : this.annotateEngraving(measures, sheet);
     return flattenRepeats
       ? this.flatten(
         this.connectSectionBoundaryTies(annotated, sheet),
