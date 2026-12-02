@@ -70,6 +70,8 @@ export function formatSectionDirective(dir: SectionDirective): string {
       return "{?=fixed}";
     case "timeSignature":
       return `{<${k.beat.count}/${k.beat.noteValue}>}`;
+    case "breathMark":
+      return "{v}";
   }
 }
 
@@ -94,7 +96,18 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
   const lines: string[] = [];
   lines.push(`    <${sec.noteLength}*>`);
   let dirIdx = 0;
-  const sortedDirs = [...sec.directives].sort((a, b) => a.position - b.position);
+  const rawSortedDirs = [...sec.directives].sort((a, b) => a.position - b.position);
+  const sortedDirs: SectionDirective[] = [];
+  let lastBreathPos: number | undefined;
+  for (const dir of rawSortedDirs) {
+    if (dir.kind.type === "breathMark") {
+      if (lastBreathPos !== undefined && Math.abs(dir.position - lastBreathPos) <= 1e-6) {
+        continue;
+      }
+      lastBreathPos = dir.position;
+    }
+    sortedDirs.push(dir);
+  }
 
   let curPos = 0;
   const measureUnits = Math.max(1, Math.floor((beat.count * sec.noteLength) / beat.noteValue));

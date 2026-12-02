@@ -38,6 +38,14 @@ export class TmdLSPCompletionEngine {
     { label: "play", insertText: "(play ${1:Theme} ${2:Violin})", detail: "Track Binding: (play <theme> <assignment>)" }
   ];
 
+  public static readonly breathMarkCompletion: TmdLSPCompletionItem = {
+    label: "v",
+    kind: TmdLSPCompletionItemKind.Value,
+    detail: "Breath Mark ({v})",
+    documentation: "Zero-duration, notation-only breath mark attached after the preceding sounding melodic note.",
+    insertText: "v}",
+  };
+
   public static readonly sectionDirectiveCompletions: TmdLSPCompletionItem[] = [
     { label: "!= 120", kind: TmdLSPCompletionItemKind.Snippet, detail: "Absolute Tempo (BPM)", insertText: "!= ${1:120}}", insertTextFormat: 2 },
     { label: "!+ 10", kind: TmdLSPCompletionItemKind.Snippet, detail: "Relative Tempo Change (+BPM)", insertText: "!+ ${1:10}}", insertTextFormat: 2 },
@@ -52,13 +60,71 @@ export class TmdLSPCompletionEngine {
       insertText: `${mark}}`,
     })),
     { label: "<4/4>", kind: TmdLSPCompletionItemKind.Snippet, detail: "Time Signature Change", insertText: "<${1:4}/${2:4}>}", insertTextFormat: 2 },
+    {
+      label: "v",
+      kind: TmdLSPCompletionItemKind.Value,
+      detail: "Breath Mark ({v})",
+      documentation: "Zero-duration, notation-only breath mark attached after the preceding sounding melodic note.",
+      insertText: "v}",
+    },
   ];
+
+  private static isInExcludedContext(lines: string[], position: TmdLSPPosition, prefix: string): boolean {
+    // Lyric lines (L| ... |, L1| ... |) are excluded from musical completion
+    if (/^\s*L\d*\s*\|/.test(prefix)) {
+      return true;
+    }
+
+    // Track block comments /* ... */ and triple-quoted show-program bodies """ ... """ up to cursor
+    let inComment = false;
+    let inProgram = false;
+    for (let l = 0; l <= position.line; l++) {
+      const text = l === position.line ? prefix : lines[l];
+      let i = 0;
+      while (i < text.length) {
+        if (inComment) {
+          if (text[i] === "*" && text[i + 1] === "/") {
+            inComment = false;
+            i += 2;
+            continue;
+          }
+          i++;
+          continue;
+        }
+        if (inProgram) {
+          if (text[i] === '"' && text[i + 1] === '"' && text[i + 2] === '"') {
+            inProgram = false;
+            i += 3;
+            continue;
+          }
+          i++;
+          continue;
+        }
+        if (text[i] === "/" && text[i + 1] === "*") {
+          inComment = true;
+          i += 2;
+          continue;
+        }
+        if (text[i] === '"' && text[i + 1] === '"' && text[i + 2] === '"') {
+          inProgram = true;
+          i += 3;
+          continue;
+        }
+        i++;
+      }
+    }
+    return inComment || inProgram;
+  }
 
   public static complete(source: string, position: TmdLSPPosition): TmdLSPCompletionItem[] {
     const lines = source.split("\n");
     if (position.line >= lines.length) return [];
     const currentLine = lines[position.line] || "";
     const prefix = currentLine.slice(0, position.character);
+
+    if (this.isInExcludedContext(lines, position, prefix)) {
+      return [];
+    }
 
     // 1. S-Expression macro completion: inside "-> (", "->(", "(", or "(<word>"
     const isInsideMacro = /(?:->\s*\(|\()\s*([a-zA-Z0-9_-]*)$/.test(prefix);
@@ -179,8 +245,16 @@ export class TmdLSPCompletionEngine {
     if (lastBraceIndex !== -1) {
       const afterBrace = prefix.slice(lastBraceIndex + 1);
       if (!afterBrace.includes("}") && afterBrace.length <= 16) {
+        const beforeBrace = prefix.slice(0, lastBraceIndex);
+        let parenDepth = 0;
+        for (const ch of beforeBrace) {
+          if (ch === "(") parenDepth++;
+          else if (ch === ")") parenDepth = Math.max(0, parenDepth - 1);
+        }
+        const candidates =
+          parenDepth > 0 ? [this.breathMarkCompletion] : this.sectionDirectiveCompletions;
         const typed = afterBrace.trim().toLowerCase();
-        const matches = this.sectionDirectiveCompletions.filter((item) =>
+        const matches = candidates.filter((item) =>
           typed.length === 0 || item.label.toLowerCase().startsWith(typed)
         );
         if (nextChar !== "}") {
