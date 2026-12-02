@@ -359,6 +359,41 @@ verse:Vocal@|{
     const sheet = TmdParser.parseThrowing(formatted);
     expect(formatSheet(sheet)).toContain("{v}");
   });
+
+  it("preserves {v} inside UnitGroup and subsequent directives in AST formatSheet with and without lyrics", () => {
+    const withoutLyrics = `::SCORE::
+!= 120
+?= C
+<4/4>
+
+verse:Vocal@|{
+    <4*>
+    | (1 2 {v} 3 4) 5 {mf} 6 7 |
+}
+
+-> verse ->#
+`;
+    const outNoLyrics = formatSheet(TmdParser.parseThrowing(withoutLyrics));
+    expect(outNoLyrics).toContain("(1 2 {v} 3 4)%(-)");
+    expect(outNoLyrics).toContain("5 {mf} 6 7");
+
+    const withLyrics = `::SCORE::
+!= 120
+?= C
+<4/4>
+
+verse:Vocal@|{
+    <4*>
+    | (1 2 {v} 3 4) 5 {mf} 6 7 |
+    L| (a b c d) e f g |
+}
+
+-> verse ->#
+`;
+    const outWithLyrics = formatSheet(TmdParser.parseThrowing(withLyrics));
+    expect(outWithLyrics).toContain("(1 2 {v} 3 4)%(-)");
+    expect(outWithLyrics).toContain("5 {mf} 6 7");
+  });
 });
 
 describe("TMD Breath Mark ({v}) — Exporters", () => {

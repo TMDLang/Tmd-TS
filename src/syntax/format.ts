@@ -42,11 +42,30 @@ export function formatUnit(unit: Unit): string {
   }
 }
 
-export function formatUnitGroup(group: UnitGroup): string {
-  if (group.units.length === 1 && group.length === 1) {
+export function formatUnitGroup(
+  group: UnitGroup,
+  innerDirectives?: Array<{ unitOffset: number; directive: SectionDirective }>
+): string {
+  if (group.units.length === 1 && group.length === 1 && (!innerDirectives || innerDirectives.length === 0)) {
     return formatUnit(group.units[0]);
   }
-  const unitsStr = group.units.map(formatUnit).join(" ");
+  const parts: string[] = [];
+  const sortedInner = innerDirectives
+    ? [...innerDirectives].sort((a, b) => a.unitOffset - b.unitOffset)
+    : [];
+  let innerIdx = 0;
+  for (let uIdx = 0; uIdx < group.units.length; uIdx++) {
+    while (innerIdx < sortedInner.length && sortedInner[innerIdx].unitOffset <= uIdx) {
+      parts.push(formatSectionDirective(sortedInner[innerIdx].directive));
+      innerIdx++;
+    }
+    parts.push(formatUnit(group.units[uIdx]));
+  }
+  while (innerIdx < sortedInner.length) {
+    parts.push(formatSectionDirective(sortedInner[innerIdx].directive));
+    innerIdx++;
+  }
+  const unitsStr = parts.join(" ");
   const lenStr = "-".repeat(group.length);
   return `(${unitsStr})%(${lenStr})`;
 }
@@ -112,6 +131,27 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
   let curPos = 0;
   const measureUnits = Math.max(1, Math.floor((beat.count * sec.noteLength) / beat.noteValue));
 
+  const formatGroupAtCurrentPos = (group: UnitGroup): string => {
+    const groupEnd = curPos + group.length;
+    const innerDirectives: Array<{ unitOffset: number; directive: SectionDirective }> = [];
+    while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position < groupEnd - 1e-6) {
+      const dir = sortedDirs[dirIdx];
+      const offset =
+        group.length > 0 && group.units.length > 0
+          ? Math.max(
+              0,
+              Math.min(
+                group.units.length,
+                Math.round(((dir.position - curPos) / group.length) * group.units.length)
+              )
+            )
+          : 0;
+      innerDirectives.push({ unitOffset: offset, directive: dir });
+      dirIdx++;
+    }
+    return formatUnitGroup(group, innerDirectives);
+  };
+
   if (sec.lyricBlocks && sec.lyricBlocks.length > 0) {
     let groupCursor = 0;
 
@@ -122,7 +162,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
       let counter = 0;
 
       const appendDirs = (pos: number) => {
-        while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position === pos) {
+        while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position <= pos + 1e-6) {
           currentMeasureTokens.push(formatSectionDirective(sortedDirs[dirIdx]));
           dirIdx++;
         }
@@ -131,7 +171,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
       appendDirs(curPos);
       for (let i = startIdx; i < endIdx; i++) {
         const group = sec.unitGroups[i];
-        currentMeasureTokens.push(formatUnitGroup(group));
+        currentMeasureTokens.push(formatGroupAtCurrentPos(group));
         inMeasureCount += group.length;
         curPos += group.length;
         appendDirs(curPos);
@@ -165,7 +205,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
 
         const tokens: string[] = ["|"];
         const appendDirs = (pos: number) => {
-          while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position === pos) {
+          while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position <= pos + 1e-6) {
             tokens.push(formatSectionDirective(sortedDirs[dirIdx]));
             dirIdx++;
           }
@@ -175,7 +215,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
         for (const mSpan of block.melodicMeasures) {
           for (let i = mSpan.startGroupIndex; i < mSpan.endGroupIndex; i++) {
             const group = sec.unitGroups[i];
-            tokens.push(formatUnitGroup(group));
+            tokens.push(formatGroupAtCurrentPos(group));
             curPos += group.length;
             appendDirs(curPos);
           }
@@ -202,7 +242,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
   let currentMeasureTokens: string[] = ["|"];
 
   function appendDirs(pos: number) {
-    while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position === pos) {
+    while (dirIdx < sortedDirs.length && sortedDirs[dirIdx].position <= pos + 1e-6) {
       currentMeasureTokens.push(formatSectionDirective(sortedDirs[dirIdx]));
       dirIdx++;
     }
@@ -214,7 +254,7 @@ export function formatSection(sec: Section, beat: Beat = { count: 4, noteValue: 
 
   for (let i = 0; i < sec.unitGroups.length; i++) {
     const group = sec.unitGroups[i];
-    currentMeasureTokens.push(formatUnitGroup(group));
+    currentMeasureTokens.push(formatGroupAtCurrentPos(group));
     inMeasureCount += group.length;
     curPos += group.length;
     appendDirs(curPos);
