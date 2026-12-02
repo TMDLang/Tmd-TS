@@ -373,9 +373,22 @@ export class TmdPlaybackRenderer {
     adjustedEvents.sort((a, b) => a.position - b.position);
     adjustedDirectives.sort((a, b) => a.position - b.position);
 
+    // Collapse consecutive breathMark directives at the same musical position
+    const deduplicatedDirectives: PlaybackDirectiveEvent[] = [];
+    let lastBreathPos: number | undefined;
+    for (const dir of adjustedDirectives) {
+      if (dir.kind.type === "breathMark") {
+        if (lastBreathPos !== undefined && Math.abs(dir.position - lastBreathPos) <= 1e-4) {
+          continue;
+        }
+        lastBreathPos = dir.position;
+      }
+      deduplicatedDirectives.push(dir);
+    }
+
     const timeline: PlaybackTimeline = {
       events: adjustedEvents,
-      directives: adjustedDirectives,
+      directives: deduplicatedDirectives,
       duration: timelinePosition + offset
     };
     if (paragraphs.length > 0 || instrument) {
@@ -446,6 +459,7 @@ export class TmdPlaybackRenderer {
         const paragraphState = paragraph.pitchMode === "fixed" ? { ...cursorState, keyOffset: 0 } : cursorState;
         const rendered = this.renderParagraph(paragraph, start, paragraphState, paragraph.pitchMode === "fixed", minTimeSigPos);
         for (const dir of rendered.directives) {
+          if (dir.kind.type === "breathMark") continue;
           const shifted: PlaybackDirectiveEvent = {
             position: dir.position + offset,
             kind: dir.kind,
@@ -854,8 +868,20 @@ export class TmdPlaybackRenderer {
           });
         }
 
+        const nextSectionPosition = sectionPosition + group.length;
+        while (
+          directiveIndex < sortedDirectives.length &&
+          sortedDirectives[directiveIndex].position < nextSectionPosition - 1e-6
+        ) {
+          const dir = sortedDirectives[directiveIndex];
+          const dirBeatPos = position + (dir.position - sectionPosition) * unitDuration;
+          state = TmdPlaybackRenderer.applyDirective(dir.kind, state, fixedPitch);
+          directives.push({ position: dirBeatPos, kind: dir.kind, state });
+          directiveIndex++;
+        }
+
         position += groupDuration;
-        sectionPosition += group.length;
+        sectionPosition = nextSectionPosition;
       }
 
       while (deferredTimeSignatures.length > 0) {
@@ -908,6 +934,8 @@ export class TmdPlaybackRenderer {
         return { ...state, keyOffset: 0 };
       case "timeSignature":
         return { ...state, timeSignature: kind.beat };
+      case "breathMark":
+        return state;
     }
   }
 

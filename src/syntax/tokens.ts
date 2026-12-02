@@ -21,6 +21,7 @@ export type TokenType =
   | "arrowEnd"
   | "relativeOrderPrefix"
   | "absoluteOrderPrefix"
+  | "breathMark"
   | "number"
   | "positiveNumber"
   | "double"
@@ -67,6 +68,7 @@ export function tokenExpectedDescription(type: TokenType): string {
     case "arrowEnd": return "->#";
     case "relativeOrderPrefix": return "{?";
     case "absoluteOrderPrefix": return "{?=";
+    case "breathMark": return "{v}";
     case "number": return "number";
     case "positiveNumber": return "positive number";
     case "double": return "decimal number";
