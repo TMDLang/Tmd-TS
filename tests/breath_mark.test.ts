@@ -531,3 +531,90 @@ describe("TMD Breath Mark ({v}) — Web Studio Syntax Highlighting", () => {
     expect(vInFlow?.token).not.toBe("operator");
   });
 });
+
+describe("Breath mark review regressions", () => {
+  it("only warns on assigned entries, including instantiated prototypes", () => {
+    const score = `::SCORE::
+!= 120
+?= C
+<4/4>
+Theme {
+    <4*>
+    | 1 0 {v} 2 3 |
+}
+Unused {
+    <4*>
+    | 0 {v} 1 2 3 |
+}
+-> (play Theme Vocal) ->#
+`;
+    const warnings = TmdScoreValidator.validate(score).filter(
+      (diagnostic) => diagnostic.rule === "W-BREATH-NO-PRECEDING-NOTE",
+    );
+    expect(warnings.map(({ line, column }) => [line, column])).toEqual([[7, 11]]);
+  });
+
+  it.each(["CHORD", "Drums"])("warns on breath marks after notes on %s tracks", (track) => {
+    const score = `::SCORE::
+!= 120
+?= C
+<4/4>
+A:${track}@|{
+    <4*>
+    | 1 {v} 2 3 4 |
+}
+-> A ->#
+`;
+    const warnings = TmdScoreValidator.validate(score).filter(
+      (diagnostic) => diagnostic.rule === "W-BREATH-NO-PRECEDING-NOTE",
+    );
+    expect(warnings.map(({ line, column }) => [line, column])).toEqual([[7, 9]]);
+  });
+
+  it("removes the redundant directive-only line while preserving intentional blank lines", () => {
+    const input = `::SCORE::
+A:Vocal@|{
+    <4*>
+    | 1 2 3 4 {v} |
+    {v}
+
+    | 5 6 7 1^ {v} |
+    {v}
+    | 1 2 3 4 |
+}
+-> A ->#
+`;
+    const formatted = TmdRefactor.format(input);
+    expect(formatted).toContain("| 1 2 3 4 {v} |\n\n    | 5 6 7 1^ {v} |\n    | 1 2 3 4 |");
+    expect(TmdRefactor.format(formatted)).toBe(formatted);
+  });
+});
+
+it("skips unused abstract prototypes when playback has no macros", () => {
+  const score = `::SCORE::
+!= 120
+?= C
+<4/4>
+Unused {
+    <4*>
+    | 0 {v} 1 2 3 |
+}
+A:Vocal@|{
+    <4*>
+    | 1 2 3 4 |
+}
+-> A ->#
+`;
+  expect(TmdScoreValidator.validate(score).filter(
+    (diagnostic) => diagnostic.rule === "W-BREATH-NO-PRECEDING-NOTE",
+  )).toEqual([]);
+});
+
+it("uses the same breath completion in the directive list and unit groups", () => {
+  expect(TmdLSPCompletionEngine.sectionDirectiveCompletions.filter(
+    (item) => item.label === "v",
+  )).toHaveLength(1);
+  expect(TmdLSPCompletionEngine.sectionDirectiveCompletions.find(
+    (item) => item.label === "v",
+  )).toBe(TmdLSPCompletionEngine.breathMarkCompletion);
+});

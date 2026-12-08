@@ -251,7 +251,9 @@ export class TmdRefactor {
         false,
         indentLevel > 0 ? breathState : undefined,
       );
-      resultLines.push(formattedLine);
+      if (formattedLine.trim().length > 0) {
+        resultLines.push(formattedLine);
+      }
 
       if (cleanForBrace.endsWith("{")) {
         activeGridSize = undefined;

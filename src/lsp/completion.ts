@@ -60,13 +60,7 @@ export class TmdLSPCompletionEngine {
       insertText: `${mark}}`,
     })),
     { label: "<4/4>", kind: TmdLSPCompletionItemKind.Snippet, detail: "Time Signature Change", insertText: "<${1:4}/${2:4}>}", insertTextFormat: 2 },
-    {
-      label: "v",
-      kind: TmdLSPCompletionItemKind.Value,
-      detail: "Breath Mark ({v})",
-      documentation: "Zero-duration, notation-only breath mark attached after the preceding sounding melodic note.",
-      insertText: "v}",
-    },
+    TmdLSPCompletionEngine.breathMarkCompletion,
   ];
 
   private static isInExcludedContext(lines: string[], position: TmdLSPPosition, prefix: string): boolean {

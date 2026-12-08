@@ -1,3 +1,4 @@
+import { SheetInstrumentHelper } from "../domain/instruments.js";
 import { MIDIInstrument } from "../exporters/midi_instrument.js";
 import { TmdMacroError, TmdMacroEvaluator, TmdPlaybackRenderer } from "../playback/index.js";
 import { ChordSymbol, Entry, SExpr, Sheet, TmdParser } from "../syntax/index.js";
@@ -968,7 +969,10 @@ export class TmdScoreValidator {
 
     // Stage 8: Breath Mark Validation (W-REDUNDANT-BREATH, W-BREATH-NO-PRECEDING-NOTE, W-BREATH-IN-TIE)
     for (const entry of expandedSheet.entries) {
-      if (entry.showProgram !== undefined) continue;
+      if (!entry.assignment || entry.showProgram !== undefined) continue;
+      const isNonMelodicTrack =
+        SheetInstrumentHelper.isChordSymbolTrack(entry.assignment) ||
+        SheetInstrumentHelper.isPercussionTrack(expandedSheet, entry.assignment);
       const fallbackLine =
         (entry.line ?? this.findEntryLine(entry.name, entry.assignment, lines)) + lineOffset;
 
@@ -1051,7 +1055,7 @@ export class TmdScoreValidator {
         }
         seenBreathSinceLastUnit = true;
 
-        if (lastNonTieUnitType !== "note" && lastNonTieUnitType !== "multiNote") {
+        if (isNonMelodicTrack || (lastNonTieUnitType !== "note" && lastNonTieUnitType !== "multiNote")) {
           diagnostics.push({
             file,
             line: item.line,
