@@ -1,3 +1,4 @@
+import { SheetInstrumentHelper } from '../domain/instruments.js';
 import { TmdMacroEvaluator } from '../playback/macro.js';
 import { PlaybackContent, PlaybackDirectiveEvent, PlaybackEvent, PlaybackLyric, PlaybackState, PlaybackTupletMetadata, TmdPlaybackRenderer } from '../playback/playback.js';
 import { Beat, clampTempo, DEFAULT_TEMPO_BPM, effectivePlaybackOrders, Sheet } from '../syntax/types.js';
@@ -369,10 +370,15 @@ export class TmdMeasureRenderer {
 
     // Attach deduplicated breath marks to the immediately preceding sounding melodic note or multi-note.
     const breathPositions: number[] = [];
-    for (const dir of orderedDirectives) {
-      if (dir.kind.type !== 'breathMark') continue;
-      if (breathPositions.length === 0 || Math.abs(dir.position - breathPositions[breathPositions.length - 1]) > 1e-4) {
-        breathPositions.push(dir.position);
+    if (
+      !SheetInstrumentHelper.isChordSymbolTrack(instrument) &&
+      !SheetInstrumentHelper.isPercussionTrack(sheet, instrument)
+    ) {
+      for (const dir of orderedDirectives) {
+        if (dir.kind.type !== 'breathMark') continue;
+        if (breathPositions.length === 0 || Math.abs(dir.position - breathPositions[breathPositions.length - 1]) > 1e-4) {
+          breathPositions.push(dir.position);
+        }
       }
     }
     for (const bPos of breathPositions) {

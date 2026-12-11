@@ -554,7 +554,7 @@ Unused {
     expect(warnings.map(({ line, column }) => [line, column])).toEqual([[7, 11]]);
   });
 
-  it.each(["CHORD", "Drums"])("warns on breath marks after notes on %s tracks", (track) => {
+  it.each(["CHORD", "Drums"])("warns on breath marks after notes on %s tracks and omits them from notation", (track) => {
     const score = `::SCORE::
 != 120
 ?= C
@@ -569,6 +569,14 @@ A:${track}@|{
       (diagnostic) => diagnostic.rule === "W-BREATH-NO-PRECEDING-NOTE",
     );
     expect(warnings.map(({ line, column }) => [line, column])).toEqual([[7, 9]]);
+
+    const sheet = TmdParser.parseThrowing(score);
+    const measures = TmdMeasureRenderer.renderMeasures(sheet, track);
+    expect(measures).toHaveLength(1);
+    expect(measures[0].events.map(({ startOffset, duration }) => [startOffset, duration])).toEqual([
+      [0, 1], [1, 1], [2, 1], [3, 1],
+    ]);
+    expect(measures[0].events.filter((event) => event.breathMark)).toEqual([]);
   });
 
   it("removes the redundant directive-only line while preserving intentional blank lines", () => {
