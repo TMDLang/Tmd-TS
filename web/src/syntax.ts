@@ -3,6 +3,7 @@ import type { StringStream } from "@codemirror/language";
 export interface TmdParserState {
   inComment: boolean;
   inOrder: boolean;
+  inLyricLine: boolean;
   parenDepth: number;
 }
 
@@ -13,9 +14,13 @@ export const tmdStreamParser = {
     },
   },
   startState(): TmdParserState {
-    return { inComment: false, inOrder: false, parenDepth: 0 };
+    return { inComment: false, inOrder: false, inLyricLine: false, parenDepth: 0 };
   },
   token(stream: StringStream, state: TmdParserState): string | null {
+    if (stream.pos === 0) {
+      state.inLyricLine = false;
+    }
+
     if (state.inComment) {
       if (stream.match(/\*\//)) {
         state.inComment = false;
@@ -33,6 +38,26 @@ export const tmdStreamParser = {
     // Skip whitespace
     if (stream.eatSpace()) return null;
 
+    // Lyric lines (L| ... |, L1| ... |): musical directives including {v} are invalid here
+    if (state.inLyricLine) {
+      if (stream.match(/^\|/)) {
+        return "punctuation";
+      }
+      if (stream.match(/^\{[^}]*\}/)) {
+        return "invalid";
+      }
+      if (stream.match(/^[^ \t\r\n|{}]+/)) {
+        return "string";
+      }
+      stream.next();
+      return "string";
+    }
+
+    if (stream.string.slice(0, stream.pos).trim() === "" && stream.match(/^L\d*\s*\|/)) {
+      state.inLyricLine = true;
+      return "meta";
+    }
+
     // Header root
     if (stream.match(/^::SCORE::/)) {
       return "keyword";
@@ -44,11 +69,19 @@ export const tmdStreamParser = {
     }
 
     // Order sequences (-> intro -> A ->#)
-    if (stream.match(/^->#|^->\?|^->/)) {
+    if (stream.match(/^->#/)) {
+      state.inOrder = false;
+      return "keyword";
+    }
+    if (stream.match(/^->\?|^->/)) {
+      state.inOrder = true;
       return "keyword";
     }
 
     // Directives
+    if (!state.inOrder && stream.match(/^\{v\}/)) {
+      return "operator";
+    }
     if (stream.match(/^\{!=[\d.]+\}|^\{!\+[\d.]+\}/)) {
       return "operator";
     }
@@ -83,7 +116,10 @@ export const tmdStreamParser = {
     }
 
     // Paragraph Header: concrete `section:Instrument@|offset|{` or abstract `Theme {`
-    if (stream.match(/^[a-zA-Z0-9_\u4e00-\u9fa5-]+(:[a-zA-Z0-9_\u4e00-\u9fa5-]+(@\|?[+-]?\d+\|?)?)?\s*\{/)) {
+    if (
+      stream.string.slice(0, stream.pos).trim() === "" &&
+      stream.match(/^[a-zA-Z0-9_\u4e00-\u9fa5-]+(:[a-zA-Z0-9_\u4e00-\u9fa5-]+(@\|?[+-]?\d+\|?)?)?\s*\{/)
+    ) {
       return "def";
     }
     if (stream.match(/^\}/)) {

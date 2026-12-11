@@ -261,6 +261,7 @@ export class TmdMusicXMLGenerator {
                         ? [event.lyric]
                         : undefined
                     : undefined;
+                const noteBreathMark = Boolean(isLastChunk && !isChord && event.breathMark);
                 content += TmdMusicXMLGenerator.generateNoteXML(
                   event.content.note,
                   chunkDur,
@@ -270,7 +271,8 @@ export class TmdMusicXMLGenerator {
                   subTieStop,
                   isChord,
                   accidentalText,
-                  noteLyrics
+                  noteLyrics,
+                  noteBreathMark
                 );
                 emittedNoteInGroup = true;
                 break;
@@ -513,6 +515,8 @@ export class TmdMusicXMLGenerator {
       }
       case "fixedPitch":
         return `      <attributes><key><fifths>0</fifths></key></attributes>\n`;
+      case "breathMark":
+        return "";
     }
   }
 
@@ -559,7 +563,8 @@ export class TmdMusicXMLGenerator {
     tieStop = false,
     isChord = false,
     accidentalText?: string,
-    lyrics?: PlaybackLyric[]
+    lyrics?: PlaybackLyric[],
+    breathMark = false
   ): string {
     const { step, alter, octave } = TmdMusicXMLGenerator.pitchToStepAlterOctave(note, keyOffset);
     let xml = `      <note>\n`;
@@ -586,7 +591,12 @@ export class TmdMusicXMLGenerator {
       if (tieStart) {
         xml += `          <tied type="start"/>\n`;
       }
+      if (breathMark) {
+        xml += `          <articulations><breath-mark/></articulations>\n`;
+      }
       xml += `        </notations>\n`;
+    } else if (breathMark) {
+      xml += `        <notations><articulations><breath-mark/></articulations></notations>\n`;
     }
     if (lyrics && lyrics.length > 0) {
       for (const lyr of lyrics) {

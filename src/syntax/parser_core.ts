@@ -325,6 +325,9 @@ export class TmdParserCore {
               });
             }
             orders.push(orderNode);
+          } else if (currType === "breathMark") {
+            this.recordFailure(this.pos, ["section name", "macro", "{?+N}", "{?=Key}", "->#"]);
+            return null;
           } else {
             this.advance();
           }
@@ -555,6 +558,19 @@ export class TmdParserCore {
             continue;
           }
 
+          if (this.current.type === "breathMark") {
+            const breathTok = this.advance();
+            sawDirectiveSinceLastUnit = true;
+            const dirPos = unitGroups.reduce((acc, g) => acc + g.length, 0);
+            directives.push({
+              position: dirPos,
+              kind: { type: "breathMark" },
+              line: breathTok.line,
+              column: breathTok.column,
+            });
+            continue;
+          }
+
           if (
             this.current.type === "openBrace" ||
             this.current.type === "relativeOrderPrefix" ||
@@ -567,7 +583,10 @@ export class TmdParserCore {
             const dirPos = unitGroups.reduce((acc, g) => acc + g.length, 0);
             const directive = this.parseSectionDirective(dirPos);
             if (directive) directives.push(directive);
-            else this.advance();
+            else {
+              this.recordFailure(this.pos, ["valid section directive"]);
+              return null;
+            }
             continue;
           }
 
@@ -578,14 +597,24 @@ export class TmdParserCore {
             sawDirectiveSinceLastUnit = false;
             this.skipPipes();
             const groupUnits: Unit[] = [];
+            const groupBreaths: Array<{ unitOffset: number; line: number; column: number }> = [];
             while (this.current.type !== "closeParen" && this.current.type !== "eof") {
               this.skipPipes();
               if (this.current.type === "closeParen") break;
+              if (this.current.type === "breathMark") {
+                const breathTok = this.advance();
+                groupBreaths.push({
+                  unitOffset: groupUnits.length,
+                  line: breathTok.line,
+                  column: breathTok.column,
+                });
+                continue;
+              }
               const units = this.parseUnits();
               if (units.length > 0) {
                 groupUnits.push(...units);
               } else {
-                this.recordFailure(this.pos, ["note", "chord", "tie", "rest", "percussion", ")"]);
+                this.recordFailure(this.pos, ["note", "chord", "tie", "rest", "percussion", "{v}", ")"]);
                 return null;
               }
             }
@@ -598,6 +627,19 @@ export class TmdParserCore {
                 this.advance();
               }
               this.match("closeParen");
+            }
+            const groupStartPos = unitGroups.reduce((acc, g) => acc + g.length, 0);
+            for (const b of groupBreaths) {
+              const fracPos =
+                groupUnits.length > 0
+                  ? groupStartPos + (b.unitOffset / groupUnits.length) * length
+                  : groupStartPos;
+              directives.push({
+                position: fracPos,
+                kind: { type: "breathMark" },
+                line: b.line,
+                column: b.column,
+              });
             }
             unitGroups.push({ units: groupUnits, length });
           } else {
@@ -629,7 +671,10 @@ export class TmdParserCore {
     }
     this.match("closeBrace");
 
-    if (!assignment && sections.some((section) => section.directives.length > 0)) {
+    if (
+      !assignment &&
+      sections.some((section) => section.directives.some((d) => d.kind.type !== "breathMark"))
+    ) {
       this.recordFailure(this.pos, ["prototype without modifiers"]);
       return null;
     }

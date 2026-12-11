@@ -134,8 +134,18 @@ function findMatchingDelimiter(chars: string[], openIdx: number, openChar: strin
   return -1;
 }
 
+export interface BreathFormatState {
+  seenBreathSinceLastUnit: boolean;
+}
+
 export function formatInlineDirective(rawInner: string): string {
+  if (rawInner === "v") {
+    return "{v}";
+  }
   const trimmed = rawInner.trim();
+  if (trimmed === "v") {
+    return `{${rawInner}}`;
+  }
   if (/^key\s*=/i.test(trimmed)) {
     const eqIdx = trimmed.indexOf("=");
     const val = trimmed.slice(eqIdx + 1).replace(/\s+/g, "");
@@ -152,7 +162,10 @@ export function formatChordToken(rawInner: string): string {
   return `[${normalized}]`;
 }
 
-export function formatMusicalUnits(text: string): string {
+export function formatMusicalUnits(
+  text: string,
+  breathState: BreathFormatState = { seenBreathSinceLastUnit: false }
+): string {
   const chars = Array.from(text);
   const tokens: string[] = [];
   let i = 0;
@@ -175,7 +188,15 @@ export function formatMusicalUnits(text: string): string {
       const closeIdx = findMatchingDelimiter(chars, i, "{", "}");
       if (closeIdx !== -1) {
         const rawInner = chars.slice(i + 1, closeIdx).join("");
-        tokens.push(formatInlineDirective(rawInner));
+        const formattedDir = formatInlineDirective(rawInner);
+        if (formattedDir === "{v}") {
+          if (!breathState.seenBreathSinceLastUnit) {
+            breathState.seenBreathSinceLastUnit = true;
+            tokens.push("{v}");
+          }
+        } else {
+          tokens.push(formattedDir);
+        }
         i = closeIdx + 1;
         continue;
       }
@@ -186,6 +207,7 @@ export function formatMusicalUnits(text: string): string {
       if (closeIdx !== -1) {
         const rawInner = chars.slice(i + 1, closeIdx).join("");
         tokens.push(formatChordToken(rawInner));
+        breathState.seenBreathSinceLastUnit = false;
         i = closeIdx + 1;
         continue;
       }
@@ -195,7 +217,7 @@ export function formatMusicalUnits(text: string): string {
       const closeIdx = findMatchingDelimiter(chars, i, "(", ")");
       if (closeIdx !== -1) {
         const innerRaw = chars.slice(i + 1, closeIdx).join("");
-        const formattedInner = formatMusicalUnits(innerRaw);
+        const formattedInner = formatMusicalUnits(innerRaw, breathState);
         const nextIdx = closeIdx + 1;
         let scanIdx = nextIdx;
         while (scanIdx < chars.length && (chars[scanIdx] === " " || chars[scanIdx] === "\t")) {
@@ -249,6 +271,7 @@ export function formatMusicalUnits(text: string): string {
         }
 
         tokens.push(noteToken);
+        breathState.seenBreathSinceLastUnit = false;
         i = curIdx;
         continue;
       }
@@ -256,6 +279,7 @@ export function formatMusicalUnits(text: string): string {
 
     if (ch === "0" || ch === "-") {
       tokens.push(ch);
+      breathState.seenBreathSinceLastUnit = false;
       i++;
       continue;
     }
@@ -280,6 +304,7 @@ export function formatMusicalUnits(text: string): string {
     }
     if (word.length > 0) {
       tokens.push(word);
+      breathState.seenBreathSinceLastUnit = false;
     } else {
       tokens.push(chars[i]);
       i++;
@@ -361,6 +386,7 @@ export function formatLine(
   indent = 0,
   addOuterBarlines = true,
   playbackContinuation = false,
+  breathState?: BreathFormatState,
 ): string {
   const indentPrefix = "    ".repeat(indent);
   let working = line;
@@ -372,8 +398,8 @@ export function formatLine(
   if (commentStart !== -1) {
     const commentEnd = findInlineCommentEnd(working, commentStart);
     if (commentEnd !== -1 && working.slice(commentEnd + 2).trim().length > 0) {
-      const beforeComment = formatMusicalUnits(working.slice(0, commentStart).trim());
-      const afterComment = formatMusicalUnits(working.slice(commentEnd + 2).trim());
+      const beforeComment = formatMusicalUnits(working.slice(0, commentStart).trim(), breathState);
+      const afterComment = formatMusicalUnits(working.slice(commentEnd + 2).trim(), breathState);
       const comment = working.slice(commentStart, commentEnd + 2).trim();
       formattedContentOverride = [beforeComment, comment, afterComment]
         .filter((part) => part.length > 0)
@@ -495,7 +521,7 @@ export function formatLine(
   }
 
   // Content / measure line
-  const formattedContent = formattedContentOverride ?? formatMusicalUnits(trimmed);
+  const formattedContent = formattedContentOverride ?? formatMusicalUnits(trimmed, breathState);
   if (formattedContent.length === 0) {
     return commentSuffix.trimStart();
   }

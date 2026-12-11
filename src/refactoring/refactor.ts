@@ -46,6 +46,7 @@ export class TmdRefactor {
     let hasBlankSinceLastBlock = false;
     let inPlaybackFlow = false;
     let activeGridSize: number | undefined;
+    const breathState = { seenBreathSinceLastUnit: false };
     let i = 0;
 
     while (i < rawLines.length) {
@@ -94,6 +95,7 @@ export class TmdRefactor {
         resultLines.push(formatLine(line, indentLevel));
         if (indentLevel === 0) {
           activeGridSize = undefined;
+          breathState.seenBreathSinceLastUnit = false;
         }
         if (indentLevel === 0) {
           lastBlockKind = "entry";
@@ -246,8 +248,12 @@ export class TmdRefactor {
         line,
         indentLevel,
         indentLevel > 0 && (activeGridSize ?? 4) <= 32,
+        false,
+        indentLevel > 0 ? breathState : undefined,
       );
-      resultLines.push(formattedLine);
+      if (formattedLine.trim().length > 0) {
+        resultLines.push(formattedLine);
+      }
 
       if (cleanForBrace.endsWith("{")) {
         activeGridSize = undefined;

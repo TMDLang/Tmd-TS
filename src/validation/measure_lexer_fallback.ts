@@ -250,6 +250,11 @@ export class TmdMeasureLexerFallback {
             continue;
           }
 
+          if (item.token.type === "breathMark") {
+            advance();
+            continue;
+          }
+
           // Section directives do not consume musical time. Tempo and dynamics
           // may occur anywhere; a time signature must begin at a measure
           // boundary so all consumers agree on the following meter.

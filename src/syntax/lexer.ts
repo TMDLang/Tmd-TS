@@ -174,6 +174,12 @@ export class Lexer {
       }
     }
 
+    // {v} breath mark (strictly lowercase, no inner whitespace)
+    if (c === "{" && this.peek(1) === "v" && this.peek(2) === "}") {
+      this.advance(); this.advance(); this.advance();
+      return { type: "breathMark", text: "{v}", line, column: col };
+    }
+
     // {?= or {?
     if (c === "{" && this.peek(1) === "?") {
       if (this.peek(2) === "=") {

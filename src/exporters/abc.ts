@@ -205,6 +205,8 @@ export class TmdABCGenerator {
       }
       case "fixedPitch":
         return `[K:C] `;
+      case "breathMark":
+        return "";
     }
   }
 
@@ -227,7 +229,8 @@ export class TmdABCGenerator {
         return TmdABCGenerator.noteToABCPitch(note, ev.state.keyOffset, defaultKeyStepAlters, measureStepAlters);
       });
       const tie = group.some((ev) => ev.tieStart) ? "-" : "";
-      return `[${pitches.join("")}]${suffix}${tie}`;
+      const breathPrefix = group.some((ev) => ev.breathMark) ? "!breath!" : "";
+      return `${breathPrefix}[${pitches.join("")}]${suffix}${tie}`;
     }
 
     // Otherwise format sequentially
@@ -244,7 +247,8 @@ export class TmdABCGenerator {
     switch (event.content.type) {
       case "note": {
         const tie = event.tieStart ? "-" : "";
-        return `${TmdABCGenerator.noteToABCPitch(event.content.note, event.state.keyOffset, defaultKeyStepAlters, measureStepAlters)}${suffix}${tie}`;
+        const breathPrefix = event.breathMark ? "!breath!" : "";
+        return `${breathPrefix}${TmdABCGenerator.noteToABCPitch(event.content.note, event.state.keyOffset, defaultKeyStepAlters, measureStepAlters)}${suffix}${tie}`;
       }
       case "chord":
         return `"${event.content.chord.toString()}"z${suffix}`;

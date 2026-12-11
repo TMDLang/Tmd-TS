@@ -1,3 +1,4 @@
+import { SheetInstrumentHelper } from "../domain/instruments.js";
 import { MIDIInstrument } from "../exporters/midi_instrument.js";
 import { TmdMacroError, TmdMacroEvaluator, TmdPlaybackRenderer } from "../playback/index.js";
 import { ChordSymbol, Entry, SExpr, Sheet, TmdParser } from "../syntax/index.js";
@@ -29,7 +30,10 @@ export type TmdValidationRule =
   | "W-INSTRUMENT-INCONSISTENT"
   | "W-INSTRUMENT-UNKNOWN"
   | "W-SECTION-LENGTH-MISMATCH"
-  | "W-TEMPO-OUT-OF-RANGE";
+  | "W-TEMPO-OUT-OF-RANGE"
+  | "W-BREATH-NO-PRECEDING-NOTE"
+  | "W-BREATH-IN-TIE"
+  | "W-REDUNDANT-BREATH";
 
 export interface TmdScoreDiagnostic {
   file?: string;
@@ -959,6 +963,131 @@ export class TmdScoreValidator {
               suggestion: `Specify an explicit stanza selector such as '-> ${order.name}[L1]'.`,
             });
           }
+        }
+      }
+    }
+
+    // Stage 8: Breath Mark Validation (W-REDUNDANT-BREATH, W-BREATH-NO-PRECEDING-NOTE, W-BREATH-IN-TIE)
+    for (const entry of expandedSheet.entries) {
+      if (!entry.assignment || entry.showProgram !== undefined) continue;
+      const isNonMelodicTrack =
+        SheetInstrumentHelper.isChordSymbolTrack(entry.assignment) ||
+        SheetInstrumentHelper.isPercussionTrack(expandedSheet, entry.assignment);
+      const fallbackLine =
+        (entry.line ?? this.findEntryLine(entry.name, entry.assignment, lines)) + lineOffset;
+
+      type BreathStreamItem =
+        | { kind: "unit"; unitType: "note" | "multiNote" | "chord" | "tie" | "rest" | "percussion" }
+        | { kind: "breath"; line: number; column: number };
+
+      const stream: BreathStreamItem[] = [];
+      for (const section of entry.sections) {
+        const breathDirs = section.directives
+          .filter((d) => d.kind.type === "breathMark")
+          .sort((a, b) => a.position - b.position);
+        let bIdx = 0;
+        let groupStart = 0;
+
+        for (const group of section.unitGroups) {
+          const n = group.units.length;
+          if (n === 0) {
+            while (bIdx < breathDirs.length && breathDirs[bIdx].position <= groupStart + 1e-6) {
+              const bd = breathDirs[bIdx++];
+              stream.push({
+                kind: "breath",
+                line: bd.line !== undefined ? bd.line + lineOffset : fallbackLine,
+                column: bd.column ?? 1,
+              });
+            }
+            groupStart += group.length;
+            continue;
+          }
+          for (let uIdx = 0; uIdx < n; uIdx++) {
+            const unitStart = groupStart + (uIdx / n) * group.length;
+            while (bIdx < breathDirs.length && breathDirs[bIdx].position <= unitStart + 1e-6) {
+              const bd = breathDirs[bIdx++];
+              stream.push({
+                kind: "breath",
+                line: bd.line !== undefined ? bd.line + lineOffset : fallbackLine,
+                column: bd.column ?? 1,
+              });
+            }
+            stream.push({ kind: "unit", unitType: group.units[uIdx].type });
+          }
+          groupStart += group.length;
+        }
+        while (bIdx < breathDirs.length) {
+          const bd = breathDirs[bIdx++];
+          stream.push({
+            kind: "breath",
+            line: bd.line !== undefined ? bd.line + lineOffset : fallbackLine,
+            column: bd.column ?? 1,
+          });
+        }
+      }
+
+      let seenBreathSinceLastUnit = false;
+      let lastNonTieUnitType: "note" | "multiNote" | "chord" | "rest" | "percussion" | undefined;
+
+      for (let i = 0; i < stream.length; i++) {
+        const item = stream[i];
+        if (item.kind === "unit") {
+          seenBreathSinceLastUnit = false;
+          if (item.unitType !== "tie") {
+            lastNonTieUnitType = item.unitType;
+          }
+          continue;
+        }
+
+        if (seenBreathSinceLastUnit) {
+          diagnostics.push({
+            file,
+            line: item.line,
+            column: item.column,
+            endLine: item.line,
+            endColumn: item.column + 3,
+            severity: "warning",
+            rule: "W-REDUNDANT-BREATH",
+            message: `Redundant breath mark '{v}' in '${entry.name}' with no intervening duration-bearing event; collapsed into a single breath mark.`,
+            suggestion: "Remove the duplicate '{v}' directive.",
+          });
+          continue;
+        }
+        seenBreathSinceLastUnit = true;
+
+        if (isNonMelodicTrack || (lastNonTieUnitType !== "note" && lastNonTieUnitType !== "multiNote")) {
+          diagnostics.push({
+            file,
+            line: item.line,
+            column: item.column,
+            endLine: item.line,
+            endColumn: item.column + 3,
+            severity: "warning",
+            rule: "W-BREATH-NO-PRECEDING-NOTE",
+            message: `Breath mark '{v}' in '${entry.name}' has no preceding sounding melodic note or multi-note and will be ignored on export.`,
+            suggestion: "Place '{v}' after a sounding melodic note or multi-note, or remove it.",
+          });
+        }
+
+        let nextUnitType: BreathStreamItem | undefined;
+        for (let j = i + 1; j < stream.length; j++) {
+          if (stream[j].kind === "unit") {
+            nextUnitType = stream[j];
+            break;
+          }
+        }
+        if (nextUnitType && nextUnitType.kind === "unit" && nextUnitType.unitType === "tie") {
+          diagnostics.push({
+            file,
+            line: item.line,
+            column: item.column,
+            endLine: item.line,
+            endColumn: item.column + 3,
+            severity: "warning",
+            rule: "W-BREATH-IN-TIE",
+            message: `Breath mark '{v}' in '${entry.name}' appears between a note and a continuation tie '-'; the tie remains unbroken.`,
+            suggestion: "Move '{v}' after the end of the tied note.",
+          });
         }
       }
     }

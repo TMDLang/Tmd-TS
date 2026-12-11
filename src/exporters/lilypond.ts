@@ -259,6 +259,8 @@ export class TmdLilyPondGenerator {
       }
       case "fixedPitch":
         return `\\key c \\major `;
+      case "breathMark":
+        return "";
     }
   }
 
@@ -275,7 +277,9 @@ export class TmdLilyPondGenerator {
       });
       const chordBody = `<${pitches.join(" ")}>`;
       const tieStart = group.some((ev) => ev.tieStart);
-      return TmdLilyPondGenerator.formatLilyPondTokens(group[0].duration, chordBody, tieStart, dynamic);
+      const hasBreath = group.some((ev) => ev.breathMark);
+      const tokens = TmdLilyPondGenerator.formatLilyPondTokens(group[0].duration, chordBody, tieStart, dynamic);
+      return hasBreath ? `${tokens} \\breathe` : tokens;
     }
 
     return group
@@ -287,7 +291,8 @@ export class TmdLilyPondGenerator {
     switch (event.content.type) {
       case "note": {
         const pitch = TmdLilyPondGenerator.noteToLilyPondPitch(event.content.note, event.state.keyOffset);
-        return TmdLilyPondGenerator.formatLilyPondTokens(event.duration, pitch, event.tieStart, dynamic);
+        const tokens = TmdLilyPondGenerator.formatLilyPondTokens(event.duration, pitch, event.tieStart, dynamic);
+        return event.breathMark ? `${tokens} \\breathe` : tokens;
       }
       case "chord": {
         const pitches = TmdLilyPondGenerator.chordToLilyPondPitches(event.content.chord, event.state.keyOffset);

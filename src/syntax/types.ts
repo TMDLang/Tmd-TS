@@ -350,13 +350,16 @@ export type SectionDirectiveKind =
   | { type: "explicitKey"; key: string }
   | { type: "dynamics"; mark: DynamicMark }
   | { type: "fixedPitch" }
-  | { type: "timeSignature"; beat: Beat };
+  | { type: "timeSignature"; beat: Beat }
+  | { type: "breathMark" };
 
 export type DynamicMark = "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff";
 
 export interface SectionDirective {
   position: number;
   kind: SectionDirectiveKind;
+  line?: number;
+  column?: number;
 }
 
 export type LyricSoundingKind = "syllable" | "tie" | "rest";

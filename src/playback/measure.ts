@@ -1,3 +1,4 @@
+import { SheetInstrumentHelper } from '../domain/instruments.js';
 import { TmdMacroEvaluator } from '../playback/macro.js';
 import { PlaybackContent, PlaybackDirectiveEvent, PlaybackEvent, PlaybackLyric, PlaybackState, PlaybackTupletMetadata, TmdPlaybackRenderer } from '../playback/playback.js';
 import { Beat, clampTempo, DEFAULT_TEMPO_BPM, effectivePlaybackOrders, Sheet } from '../syntax/types.js';
@@ -60,6 +61,7 @@ export interface MeasureEvent {
   tuplet?: PlaybackTupletMetadata;
   lyric?: PlaybackLyric;
   stanzaLyrics?: PlaybackLyric[];
+  breathMark?: boolean;
 }
 
 export interface Measure {
@@ -180,7 +182,9 @@ export class TmdMeasureRenderer {
         }
       }
 
-      const directivesInMeasure = rawDirectivesInMeasure.filter((d) => d.kind.type !== 'timeSignature');
+      const directivesInMeasure = rawDirectivesInMeasure.filter(
+        (d) => d.kind.type !== 'timeSignature' && d.kind.type !== 'breathMark'
+      );
       if ((mIdx === 0 && !beatsEqual(mBeat, defaultBeat)) || (mIdx > 0 && !beatsEqual(mBeat, prevMeasureBeat))) {
         directivesInMeasure.unshift({
           position: mStart,
@@ -362,6 +366,80 @@ export class TmdMeasureRenderer {
         }
       }
       activeState = { ...activeState, timeSignature: mBeat };
+    }
+
+    // Attach deduplicated breath marks to the immediately preceding sounding melodic note or multi-note.
+    const breathPositions: number[] = [];
+    if (
+      !SheetInstrumentHelper.isChordSymbolTrack(instrument) &&
+      !SheetInstrumentHelper.isPercussionTrack(sheet, instrument)
+    ) {
+      for (const dir of orderedDirectives) {
+        if (dir.kind.type !== 'breathMark') continue;
+        if (breathPositions.length === 0 || Math.abs(dir.position - breathPositions[breathPositions.length - 1]) > 1e-4) {
+          breathPositions.push(dir.position);
+        }
+      }
+    }
+    for (const bPos of breathPositions) {
+      let precedingEnd = -1;
+      let midTie = false;
+      let precedingEvents: PlaybackEvent[] = [];
+      for (const ev of timeline.events) {
+        const evStart = ev.position;
+        const evEnd = ev.position + ev.duration;
+        if (evEnd <= bPos + 1e-4) {
+          if (evEnd > precedingEnd + 1e-4) {
+            precedingEnd = evEnd;
+            midTie = false;
+            precedingEvents = [ev];
+          } else if (!midTie && Math.abs(evEnd - precedingEnd) <= 1e-4) {
+            precedingEvents.push(ev);
+          }
+        } else if (evStart < bPos - 1e-4 && evEnd > bPos + 1e-4) {
+          if (bPos > precedingEnd + 1e-4) {
+            precedingEnd = bPos;
+            midTie = true;
+            precedingEvents = [ev];
+          } else if (midTie && Math.abs(bPos - precedingEnd) <= 1e-4) {
+            precedingEvents.push(ev);
+          }
+        }
+      }
+      if (precedingEvents.length === 0) continue;
+      if (!midTie && bPos - precedingEnd > 1e-4) continue;
+      if (!precedingEvents.some((ev) => ev.content.type === 'note')) continue;
+
+      let targetMeasure: Measure | undefined;
+      let targetStartOffset = -1;
+      let bestEnd = -1;
+      for (const m of measures) {
+        for (const ev of m.events) {
+          if (ev.content.type !== 'note') continue;
+          const absStart = m.startTime + ev.startOffset;
+          const absEnd = absStart + ev.duration;
+          if (absEnd <= bPos + 1e-4) {
+            if (absEnd > bestEnd + 1e-4) {
+              bestEnd = absEnd;
+              targetMeasure = m;
+              targetStartOffset = ev.startOffset;
+            }
+          } else if (absStart < bPos - 1e-4 && absEnd > bPos + 1e-4) {
+            if (bPos > bestEnd + 1e-4) {
+              bestEnd = bPos;
+              targetMeasure = m;
+              targetStartOffset = ev.startOffset;
+            }
+          }
+        }
+      }
+      if (targetMeasure && targetStartOffset >= 0) {
+        for (const ev of targetMeasure.events) {
+          if (ev.content.type === 'note' && Math.abs(ev.startOffset - targetStartOffset) <= 1e-4) {
+            ev.breathMark = true;
+          }
+        }
+      }
     }
 
     const annotated = flattenRepeats && hasExplicitStanzaPlayback
