@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
+### Added
+- Added the notation-only `{v}` breath mark to the parser, validator, formatter, LSP, Web Studio, and MusicXML, LilyPond, and ABC exporters. Playback timing and MIDI output are unchanged.
+- Added repeat, volta, barline, and lyric stanza engraving, with options to flatten repeats.
+
+### Fixed
+- Preserved explicit lyric stanzas when flattening, including pickup and repeat boundaries.
+- Aligned lyric grids and formatter behavior, including underscore rests and selection of lyric-bearing vocal tracks.
+
 ## [0.2.6] - 2026-10-27
 
 ### Added
