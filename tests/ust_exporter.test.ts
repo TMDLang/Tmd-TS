@@ -49,6 +49,36 @@ verse:Vocal@|0|{
     }
   });
 
+  it("recovers the intended attack tick after notes with a one-tick minimum", () => {
+    const sheet = TmdParser.parse(`::SCORE::
+** Coarse UST Ticks **
+!= 120
+?= C
+<4/4>
+
+verse:Vocal@|0|{
+    <16*>
+    | 1 2 3 - - - - - - - - - 4 - - - |
+}
+-> verse ->#
+`)!;
+
+    const ust = TmdUSTGenerator.generateUST(sheet, "Vocal", { ticksPerQuarter: 1 });
+    let attack = 0;
+    const notes = [];
+    for (const [, length, lyric, pitch] of ust.matchAll(/^Length=(\d+)\r?\nLyric=([^\r\n]+)\r?\nNoteNum=(\d+)/gm)) {
+      if (lyric !== "R") notes.push({ attack, pitch: Number(pitch) });
+      attack += Number(length);
+    }
+    expect(notes).toEqual([
+      { attack: 0, pitch: 60 },
+      { attack: 1, pitch: 62 },
+      { attack: 2, pitch: 64 },
+      { attack: 3, pitch: 65 },
+    ]);
+    expect(attack).toBe(4);
+  });
+
   it("renders note events with Length, Lyric, NoteNum, and default parameters", () => {
     const sheet = TmdParser.parse(sampleTmd)!;
     const ust = TmdUSTGenerator.generateUST(sheet, "Vocal", {

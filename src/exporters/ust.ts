@@ -126,7 +126,9 @@ export class TmdUSTGenerator {
         // UST has a single voice. End a sustain at the next attack when they overlap.
         const next = mergedEvents[index + 1];
         const end = next ? Math.min(event.position + event.duration, next.position) : event.position + event.duration;
-        const ticks = Math.max(1, toTick(end) - startTick);
+        // A minimum-length note can push the serialized cursor past the nominal attack.
+        const endTick = Math.max(currentTick + 1, toTick(end));
+        const ticks = endTick - currentTick;
         const pitch = TmdMIDIGenerator.noteToMIDIPitch(event.content.note, event.state.keyOffset);
         const lyric =
           lyricIndex < lyrics.length
@@ -155,7 +157,7 @@ export class TmdUSTGenerator {
         noteLines.push("");
         lines.push(...noteLines);
         noteIndex += 1;
-        currentTick += ticks;
+        currentTick = endTick;
       }
     }
     while (restIndex < restBoundaries.length) {
