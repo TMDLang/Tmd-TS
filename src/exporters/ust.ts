@@ -70,12 +70,22 @@ export class TmdUSTGenerator {
       "",
     ];
 
-    let currentPosition = 0.0;
+    let currentTick = 0;
     let currentTempo = initialTempo;
     let noteIndex = 0;
     let lyricIndex = 0;
 
-    const monophonic = TmdPlaybackRenderer.monophonicEvents(timeline).map((e) => ({ ...e }));
+    const toTick = (position: number) => Math.round(position * ticksPerQuarter);
+    const monophonic = TmdPlaybackRenderer.monophonicEvents(timeline)
+      .filter((event) => event.content.type === "note")
+      .map((event) => ({ ...event }));
+    // Rests from adjacent stanzas can overlap each other or a sounding note.
+    // Keep their boundaries and emit only the still-uncovered silence.
+    const restBoundaries = timeline.events.flatMap((event) => {
+      if (event.content.type === "note") return [];
+      const start = toTick(event.position);
+      return event.content.type === "rest" ? [start, toTick(event.position + event.duration)] : [start];
+    }).sort((a, b) => a - b);
     const mergedEvents: typeof monophonic = [];
     for (const event of monophonic) {
       if (
@@ -98,20 +108,25 @@ export class TmdUSTGenerator {
       mergedEvents.push(event);
     }
 
-    for (const event of mergedEvents) {
-      // Fill any timeline gap prior to this event with a Rest (Lyric=R)
-      if (event.position > currentPosition) {
-        const gapDuration = event.position - currentPosition;
-        const gapTicks = Math.round(gapDuration * ticksPerQuarter);
-        if (gapTicks > 0) {
-          lines.push(...this.formatRestNote(noteIndex, gapTicks));
-          noteIndex += 1;
-        }
-        currentPosition = event.position;
-      }
+    function emitRestUntil(endTick: number): void {
+      if (endTick <= currentTick) return;
+      lines.push(...TmdUSTGenerator.formatRestNote(noteIndex, endTick - currentTick));
+      noteIndex += 1;
+      currentTick = endTick;
+    }
 
+    let restIndex = 0;
+    for (const [index, event] of mergedEvents.entries()) {
       if (event.content.type === "note") {
-        const ticks = Math.max(1, Math.round(event.duration * ticksPerQuarter));
+        const startTick = toTick(event.position);
+        while (restIndex < restBoundaries.length && restBoundaries[restIndex] <= startTick) {
+          emitRestUntil(restBoundaries[restIndex++]);
+        }
+        emitRestUntil(startTick);
+        // UST has a single voice. End a sustain at the next attack when they overlap.
+        const next = mergedEvents[index + 1];
+        const end = next ? Math.min(event.position + event.duration, next.position) : event.position + event.duration;
+        const ticks = Math.max(1, toTick(end) - startTick);
         const pitch = TmdMIDIGenerator.noteToMIDIPitch(event.content.note, event.state.keyOffset);
         const lyric =
           lyricIndex < lyrics.length
@@ -140,13 +155,11 @@ export class TmdUSTGenerator {
         noteLines.push("");
         lines.push(...noteLines);
         noteIndex += 1;
-        currentPosition = event.position + event.duration;
-      } else if (event.content.type === "rest") {
-        const ticks = Math.max(1, Math.round(event.duration * ticksPerQuarter));
-        lines.push(...this.formatRestNote(noteIndex, ticks));
-        noteIndex += 1;
-        currentPosition = event.position + event.duration;
+        currentTick += ticks;
       }
+    }
+    while (restIndex < restBoundaries.length) {
+      emitRestUntil(restBoundaries[restIndex++]);
     }
 
     lines.push("[#TRACKEND]", "");
