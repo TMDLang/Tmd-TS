@@ -48,6 +48,7 @@ describe("TMD skill and CLI drift", () => {
   it("keeps the semantic and MCP coverage checklist in the embedded skill", () => {
     for (const required of [
       "Formatter and repeat semantics",
+      "| 1 - {v} 2 3 |",
       "Show-program and execution-time entries",
       "Global option matrix",
       "MCP tools and payloads",
