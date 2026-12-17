@@ -5,7 +5,9 @@ import * as path from "node:path";
 import { describe, expect,it } from "vitest";
 
 import { main } from "../src/cli.js";
+import { MIDIInstrument, TmdMIDIGenerator } from "../src/exporters/midi.js";
 import { TmdUSTError, TmdUSTGenerator } from "../src/exporters/ust.js";
+import { TmdPlaybackRenderer } from "../src/playback/index.js";
 import { TmdParser } from "../src/syntax/index.js";
 
 describe("TmdUSTGenerator (UTAU .ust Export)", () => {
@@ -45,6 +47,36 @@ verse:Vocal@|0|{
         TmdUSTError
       );
     }
+  });
+
+  it("recovers the intended attack tick after notes with a one-tick minimum", () => {
+    const sheet = TmdParser.parse(`::SCORE::
+** Coarse UST Ticks **
+!= 120
+?= C
+<4/4>
+
+verse:Vocal@|0|{
+    <16*>
+    | 1 2 3 - - - - - - - - - 4 - - - |
+}
+-> verse ->#
+`)!;
+
+    const ust = TmdUSTGenerator.generateUST(sheet, "Vocal", { ticksPerQuarter: 1 });
+    let attack = 0;
+    const notes = [];
+    for (const [, length, lyric, pitch] of ust.matchAll(/^Length=(\d+)\r?\nLyric=([^\r\n]+)\r?\nNoteNum=(\d+)/gm)) {
+      if (lyric !== "R") notes.push({ attack, pitch: Number(pitch) });
+      attack += Number(length);
+    }
+    expect(notes).toEqual([
+      { attack: 0, pitch: 60 },
+      { attack: 1, pitch: 62 },
+      { attack: 2, pitch: 64 },
+      { attack: 3, pitch: 65 },
+    ]);
+    expect(attack).toBe(4);
   });
 
   it("renders note events with Length, Lyric, NoteNum, and default parameters", () => {
@@ -121,6 +153,52 @@ part1:Vocal@|0|{
 
     expect(ust).toContain("Tempo=100.00");
     expect(ust).toContain("Tempo=120.00");
+  });
+
+  it.each([
+    { tail: "0", duration: 960 },
+    { tail: "-", duration: 1440 },
+  ])("matches MIDI note starts across pickup overlaps with trailing $tail", ({ tail, duration }) => {
+    const sheet = TmdParser.parse(`::SCORE::
+** Pickup Repeat **
+!= 96
+?= D
+<3/4>
+
+Song:Piano@|-1|{
+    <4*>
+    | 0 0 1 | 3 5 3 | 1 - ${tail} |
+    L1| 0 0 來 | 汝 小 生 | 族 - ${tail} |
+    L2| 0 0 來 | 汝 小 生 | 國 - ${tail} |
+    L3| 0 0 來 | 汝 小 生 | 家 - ${tail} |
+}
+-> Song[L1] -> Song[L2] -> Song[L3] ->#
+`)!;
+    const timeline = TmdPlaybackRenderer.render(sheet, "Piano");
+    const midiStarts = TmdMIDIGenerator.instrumentEvents(
+      timeline, "Piano", MIDIInstrument.resolve("Piano"), 0, 480
+    ).filter(({ message }) => message.type === "noteOn").map(({ tick }) => tick);
+    expect(midiStarts).toEqual([
+      960, 1440, 1920, 2400, 2880,
+      3840, 4320, 4800, 5280, 5760,
+      6720, 7200, 7680, 8160, 8640,
+    ]);
+
+    const ust = TmdUSTGenerator.generateUST(sheet, "Piano");
+    let tick = 0;
+    const notes = [];
+    for (const [, length, lyric] of ust.matchAll(/^Length=(\d+)\r?\nLyric=([^\r\n]+)/gm)) {
+      if (lyric !== "R") notes.push({ tick, lyric, length: Number(length) });
+      tick += Number(length);
+    }
+    expect(notes.map((note) => note.lyric)).toEqual([
+      "來", "汝", "小", "生", "族",
+      "來", "汝", "小", "生", "國",
+      "來", "汝", "小", "生", "家",
+    ]);
+    expect(notes.map((note) => note.tick)).toEqual(midiStarts);
+    expect([notes[4].length, notes[9].length, notes[14].length]).toEqual([960, 960, duration]);
+    expect(tick).toBe(10080);
   });
 
   it("supports CLI export with -u, --ust-output", () => {
